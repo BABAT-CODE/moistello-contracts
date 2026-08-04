@@ -1042,3 +1042,54 @@ mod tests {
         assert!(result.is_err());
     }
 }
+
+    #[test]
+    fn test_state_machine_illegal_transitions() {
+        use circle::types::{DataKey, STATUS_PENDING, STATUS_ACTIVE, STATUS_COMPLETED, STATUS_CANCELLED, STATUS_DISPUTED};
+        let env = Env::default();
+        let config = create_config(&env);
+        let admin = config.organizer.clone();
+        let factory = Address::generate(&env);
+        let contract_id = env.register(Circle, CircleArgs::__constructor(&admin, &factory, &config));
+        let client = circle::CircleClient::new(&env, &contract_id);
+        let member = Address::generate(&env);
+        let evidence = BytesN::from_array(&env, &[0u8;32]);
+
+        // allow mock auth for operations that require auth
+        env.mock_all_auths();
+
+        let cases = vec![
+            (STATUS_PENDING, true, false, false, true, true),
+            (STATUS_ACTIVE, true, true, true, true, true),
+            (STATUS_COMPLETED, false, false, false, false, false),
+            (STATUS_CANCELLED, false, false, false, false, false),
+            (STATUS_DISPUTED, false, false, false, false, false),
+        ];
+
+        for (status, join_ok, contrib_ok, payout_ok, dispute_ok, exit_ok) in cases {
+            // set the stored circle status directly
+            let mut stored = client.get_status();
+            stored.status = status;
+            env.storage().instance().set(&DataKey::Circle, &stored);
+
+            // join
+            let join_res = client.try_join(&member);
+            assert_eq!(join_res.is_ok(), join_ok, "join allowed mismatch for status {}", status);
+
+            // contribute
+            let contrib_res = client.try_contribute(&member, &config.contribution_amount, &0u32);
+            assert_eq!(contrib_res.is_ok(), contrib_ok, "contrib allowed mismatch for status {}", status);
+
+            // trigger payout (admin)
+            let payout_res = client.try_trigger_payout(&admin, &0u32);
+            assert_eq!(payout_res.is_ok(), payout_ok, "payout allowed mismatch for status {}", status);
+
+            // raise dispute
+            let dispute_res = client.try_raise_dispute(&member, &evidence);
+            assert_eq!(dispute_res.is_ok(), dispute_ok, "dispute allowed mismatch for status {}", status);
+
+            // exit
+            let exit_res = client.try_exit(&member);
+            assert_eq!(exit_res.is_ok(), exit_ok, "exit allowed mismatch for status {}", status);
+        }
+    }
