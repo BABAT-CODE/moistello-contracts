@@ -6,3 +6,13 @@ pub fn safe_mul(a: i128, b: i128) -> Result<i128, MathError> { a.checked_mul(b).
 pub fn safe_div(a: i128, b: i128) -> Result<i128, MathError> { if b == 0 { return Err(MathError::DivisionByZero); } a.checked_div(b).ok_or(MathError::Overflow) }
 pub fn calculate_percentage(amount: i128, bps: i128) -> Result<i128, MathError> { if bps < 0 || bps > 10_000 { return Err(MathError::Overflow); } safe_div(safe_mul(amount, bps)?, 10_000) }
 pub fn apply_fee(amount: i128, fee_bps: i128) -> Result<(i128, i128), MathError> { let fee = calculate_percentage(amount, fee_bps)?; Ok((safe_sub(amount, fee)?, fee)) }
+
+// Safe division helpers for unsigned 128-bit values (used by some contracts)
+pub fn safe_div_u128(a: u128, b: u128) -> Result<u128, MathError> {
+	if b == 0 {
+		return Err(MathError::DivisionByZero);
+	}
+	// a.checked_div(b) is not available for primitive u128 in no_std via checked_div
+	// but primitive division will not overflow; perform simple division and return.
+	Ok(a / b)
+}
